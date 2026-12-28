@@ -11,12 +11,12 @@
     "boundaries",
     "geojson"
   ],
-  "homepage": "https://chat-maps.github.io/data-places/demo/",
+  "homepage": "https://furflehq.github.io/data-places/demo/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chat-maps/data-places.git"
+    "url": "git+https://github.com/furflehq/data-places.git"
   },
-  "bugs": "https://github.com/chat-maps/data-places/issues",
+  "bugs": "https://github.com/furflehq/data-places/issues",
   "license": "MIT",
   "type": "module",
   "exports": {

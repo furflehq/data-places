@@ -29,7 +29,7 @@ async function ask(query) {
   for (let attempt = 0; ; attempt++) {
     const r = await fetch(SPARQL, {
       method: "POST",
-      headers: { "User-Agent": "data-places-build/0.1 (https://github.com/chat-maps/data-places)", Accept: "application/sparql-results+json", "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "User-Agent": "data-places-build/0.1 (https://github.com/furflehq/data-places)", Accept: "application/sparql-results+json", "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ query }),
     });
     if (r.ok) return (await r.json()).results.bindings;

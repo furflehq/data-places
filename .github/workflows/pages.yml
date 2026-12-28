@@ -1,6 +1,6 @@
 # The demo page on GitHub Pages, from main, at
-# chat-maps.github.io/data-places/demo/ (the site's root sends you there).
-# Any branch's: raw.githack.com/chat-maps/data-places/<branch>/demo/index.html
+# furflehq.github.io/data-places/demo/ (the site's root sends you there).
+# Any branch's: raw.githack.com/furflehq/data-places/<branch>/demo/index.html
 name: Demo page
 
 on:
