@@ -7,7 +7,7 @@ It runs in the browser against static files in R2 with no server needed.
 A small CLI wrapper is provided to export data, too.
 
 > [!TIP]
-> The easiest way to see what the library offers is to use the [demo page](https://chat-maps.github.io/data-places/demo/).
+> The easiest way to see what the library offers is to use the [demo page](https://furflehq.github.io/data-places/demo/).
 
 ## What's indexed
 
