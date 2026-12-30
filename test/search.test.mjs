@@ -237,8 +237,10 @@ test("live: places named 'Municipality of …' are found by their short name (Ja
   assert.ok(fromOntario.slice(0, 3).some((p) => p.osm === "r6282024"));
   assert.equal((await top("jasper alberta")).osm, "r6282024");
   assert.equal((await top("municipality of jasper")).osm, "r6282024");
-  // The Region of Waterloo doesn't become a second "Waterloo".
-  assert.ok(!(await searchPlaces("waterloo", { fetch: live, limit: 50 })).some((p) => p.osm === "r2062151"));
+  // The Region of Waterloo doesn't become a second "Waterloo". (By its alt_name, Waterloo Region, it's found, well after.)
+  const waterloo = await searchPlaces("waterloo", { fetch: live, limit: 50 });
+  assert.ok(!waterloo.some((p) => p.osm === "r2062151" && (p.matched ?? p.name) === "Waterloo"));
+  assert.ok(!waterloo.slice(0, 5).some((p) => p.osm === "r2062151"));
 });
 
 test("live: Estonian villages, whose boundary is \"<name> küla\", are found by their name", async () => {

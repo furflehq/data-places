@@ -21,7 +21,8 @@
 //                     "place", kind, count, coverage: the share of the town
 //                     they cover, ids}]).
 //                     Also districts, wards and neighbourhoods (below).
-//                     Polygons simplified to about 10 m, each on its own.
+//                     Polygons simplified to about 10 m, together: places
+//                     that share a border in OSM still do (tools/borders).
 //   boundaries-<hash>.idx
 //                     the id index: a line per feature, "<osm>\t<offset>\t<length>",
 //                     sorted by osm id (as strings), cut into pages of about
@@ -42,6 +43,7 @@
 
 import { openSync, readSync, closeSync, statSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { featureOffsets, readHeader } from "../src/fgb.js";
 import { KIND_ORDER } from "./place-index.mjs";
@@ -56,6 +58,31 @@ export const TOLERANCE = 0.0001;
 const SET_TOWNS = "['megacity', 'city', 'town', 'village', 'municipality', 'localadmin', 'locality']";
 
 const PART_PLACES = "['borough', 'suburb', 'quarter', 'neighbourhood', 'ward']";
+
+/**
+ * Simplifies outlines together (tools/borders, in Rust: built here, if it's changed): a table
+ * `into` (osm, g) from `from`'s, an SQL query of the same columns. An outline it leaves invalid
+ * is simplified alone, as DuckDB does.
+ */
+export async function simplifyTogether({ run, all, step, dir, from, into }) {
+  const crate = new URL("./borders/", import.meta.url).pathname;
+  execFileSync("cargo", ["build", "--release", "--locked", "--quiet"], { cwd: crate, stdio: "inherit" });
+  const [was, is] = ["borders-in.parquet", "borders-out.parquet"].map((f) => join(dir, f));
+  await run(`COPY (SELECT osm, ST_AsWKB(g)::BLOB AS g FROM (${from})) TO '${was}' (FORMAT parquet, COMPRESSION uncompressed, ROW_GROUP_SIZE 4096)`);
+  // (It holds every point; DuckDB would keep most of the memory.)
+  const [{ limit }] = await all(`SELECT current_setting('memory_limit') AS limit`);
+  await run(`SET memory_limit = '2GB'`);
+  execFileSync(join(crate, "target/release/borders"), [was, is, String(TOLERANCE)], { stdio: "inherit" });
+  await run(`SET memory_limit = '${limit}'`);
+  rmSync(was);
+  await run(`CREATE OR REPLACE TABLE ${into} AS SELECT osm, ST_GeomFromWKB(g) AS g FROM read_parquet('${is}')`);
+  rmSync(is);
+  await run(`CREATE OR REPLACE TABLE binvalid AS SELECT osm FROM ${into} WHERE NOT ST_IsValid(g)`);
+  const [{ n }] = await all(`SELECT count(*) AS n FROM binvalid`);
+  if (Number(n)) await run(`UPDATE ${into} SET g = f.g FROM (SELECT osm, ST_SimplifyPreserveTopology(g, ${TOLERANCE}) AS g FROM (${from}) WHERE osm IN (SELECT osm FROM binvalid)) f WHERE f.osm = ${into}.osm`);
+  await run(`DROP TABLE binvalid`);
+  step(`boundaries: ${n} simplified alone`);
+}
 
 export async function writeBoundaries({ run, all, step, outDir }) {
   step("boundaries: gathering…");
@@ -207,28 +234,28 @@ FROM (SELECT osm, unnest(ids) AS id, generate_subscripts(ids, 1) AS i FROM (SELE
 GROUP BY t.osm`);
   }
 
-  step("boundaries: simplifying and writing…");
+  // (Not the continents: simplified already, and no country's border.)
+  step("boundaries: simplifying…");
+  await simplifyTogether({ run, all, step, dir: outDir, into: "bsimple",
+    from: `SELECT osm, g FROM bnd WHERE osm NOT IN (SELECT osm FROM cont) UNION ALL SELECT osm, g FROM bsub` });
+  await run(`INSERT INTO bsimple SELECT osm, g FROM cont`);
+
+  step("boundaries: writing…");
   await run(`SET geometry_always_xy = true`); // lon, lat, as DuckDB keeps them
   const fgb = join(outDir, "boundaries.fgb");
   rmSync(fgb, { force: true });
-  // (Straight into the COPY: DuckDB simplifies on every core even so, and a
-  // table of the simplified outlines first filled the disk.) Simplified by
-  // Douglas-Peucker, 7 times faster than ST_SimplifyPreserveTopology for as
-  // many points; an outline it shrinks to nothing (0.7%, all tiny) is kept
-  // whole, and one it makes invalid (none in a 5% sample) is simplified the
-  // slow way.
   await run(`
 COPY (
   SELECT osm, name, name_en, kind, admin_level, wikidata, population, qrank, coalesce(tags, '{}') AS tags,
     coalesce(p.parents, '[]') AS parents, coalesce(c.children, '[]') AS children, coalesce(n.neighbours, '[]') AS neighbours,
     coalesce(st.sets, '[]') AS sets, round(ST_X(lb.pt), 5) AS label_lon, round(ST_Y(lb.pt), 5) AS label_lat,
-    sm.cx AS centre_lon, sm.cy AS centre_lat, s AS geom
-  FROM (SELECT * EXCLUDE (d), CASE WHEN ST_IsEmpty(d) THEN g WHEN NOT ST_IsValid(d) THEN ST_SimplifyPreserveTopology(g, ${TOLERANCE}) ELSE d END AS s
-        FROM (SELECT *, ST_Simplify(g, ${TOLERANCE}) AS d FROM (SELECT * FROM bnd UNION ALL SELECT * EXCLUDE (sset) FROM bsub)))
+    sm.cx AS centre_lon, sm.cy AS centre_lat, s.g AS geom
+  FROM bsimple s JOIN (SELECT * EXCLUDE (g) FROM bnd UNION ALL SELECT * EXCLUDE (sset, g) FROM bsub) USING (osm)
     LEFT JOIN bparents_s p USING (osm) LEFT JOIN bchildren_s c USING (osm) LEFT JOIN bneighbours_s n USING (osm) LEFT JOIN bsets st USING (osm) LEFT JOIN blabel lb USING (osm)
     LEFT JOIN (SELECT osm, cx, cy FROM bsumm) sm USING (osm)
-  WHERE NOT ST_IsEmpty(s)
+  WHERE NOT ST_IsEmpty(s.g)
 ) TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
+  await run(`DROP TABLE bsimple`);
 
   step("boundaries: id index…");
   // Under its Wikidata item too: where OSM draws one item more than once

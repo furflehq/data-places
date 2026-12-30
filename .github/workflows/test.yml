@@ -39,4 +39,7 @@ jobs:
         with:
           path: out/places
           key: places-${{ steps.places.outputs.file }}
+      - name: The outlines' simplifier (tools/borders)
+        run: cargo test --release --locked
+        working-directory: tools/borders
       - run: npm test
