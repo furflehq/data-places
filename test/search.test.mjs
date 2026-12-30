@@ -31,6 +31,20 @@ const FAKE = [
   // A national park, with no English name, and a district by the name it's known by.
   line("r40", "Parc national des Cévennes (cœur)", 14, "Saint-Martin-de-Lansuscle, Occitania, France", [3.22, 43.98, 3.95, 44.52], 45, 49) + "\tQ1368807",
   line("r41", "Cévennes", 16, "Les Ulis, Ile-de-France, France", [2.17, 48.68, 2.17, 48.68], 0, 0),
+  // Under other names (the last column), beside places really called that, or nearly.
+  line("r50", "San Francisco", 8, "California, United States", [-123.1, 37.7, -122.3, 37.9], 64, 59),
+  line("r50", "Frisco", 8, "California, United States", [-123.1, 37.7, -122.3, 37.9], 64, 59) + "\t\tSan Francisco\t1",
+  line("r51", "Frisco", 8, "Texas, United States", [-96.9, 33.0, -96.7, 33.2], 54, 53),
+  line("r52", "Mumbai", 8, "Maharashtra, India", [72.7, 18.9, 73, 19.3], 64, 70),
+  line("r52", "Bombay", 8, "Maharashtra, India", [72.7, 18.9, 73, 19.3], 64, 70) + "\t\tMumbai\t1",
+  line("r53", "Bombay", 10, "New York, United States", [-74.6, 44.9, -74.5, 45], 36, 30),
+  line("r54", "Iran", 1, "", [44, 25, 63.3, 39.8], 73, 79),
+  line("r54", "Islamic Republic of Iran", 1, "", [44, 25, 63.3, 39.8], 73, 79) + "\t\tIran\t1",
+  line("r55", "Iceland", 1, "", [-25, 63, -13, 67], 67, 55),
+  line("r55", "Ísland", 1, "", [-25, 63, -13, 67], 67, 55) + "\t\tIceland",
+  line("r56", "United Kingdom", 1, "", [-14, 49.7, 2.1, 61.1], 71, 78),
+  line("r56", "UK", 1, "", [-14, 49.7, 2.1, 61.1], 71, 78) + "\t\tUnited Kingdom\t1",
+  line("r57", "Ukraine", 1, "", [22, 44, 40.2, 52.4], 69, 76),
 ];
 FAKE.push(...shortNameLines(FAKE));
 const FAKE_INDEX = build(FAKE, { meta: { format: PLACE_FORMAT }, keyOf: placeKey, scoreOf: placeScore });
@@ -127,6 +141,22 @@ test("a place found by another of its names has its own name, and the one matche
   const [q] = await search("munich");
   assert.deepEqual([q.osm, q.name, q.matched], ["r30", "Munich", undefined]);
   assert.equal((await search("mun")).filter((x) => x.osm === "r30").length, 1);
+});
+
+test("a place is found by its other names, after a place's own name unless far better known", async () => {
+  const [p] = await search("bombay");
+  assert.deepEqual([p.osm, p.name, p.matched, p.other], ["r52", "Mumbai", "Bombay", true]);
+  assert.equal((await search("mumbai"))[0].other, undefined);
+  assert.deepEqual(await ids("bombay"), ["r52", "r53"]);
+  assert.deepEqual(await ids("frisco"), ["r51", "r50"]);
+  assert.deepEqual(await ids("frisco california"), ["r50"]);
+  // Two letters are enough for a country's.
+  assert.deepEqual(await ids("uk"), ["r56", "r57"]);
+});
+
+test("another name partly typed counts for little: isl is Iceland, not the Islamic Republic of Iran", async () => {
+  assert.deepEqual(await ids("isl"), ["r55", "r54"]);
+  assert.deepEqual((await search("islamic")).map((p) => p.name), ["Iran"]);
 });
 
 test("a park is found by its name without its designation, and shown by its full name", async () => {

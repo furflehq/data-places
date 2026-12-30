@@ -30,6 +30,8 @@
 // - Settlements drawn as multipolygons rather than boundaries.
 // - Cities and towns that OSM maps only as a point, unless a place above
 //   stands for them.
+// - Each of the above also under its other names in OSM (alt_name, old_name
+//   and so on: tools/other-names.mjs), its boundary's and its place node's.
 // - Destinations: ski areas, universities, parks and protected areas with a
 //   name, 20 ha or more or well known (ski areas whatever their size, and
 //   universities with a Wikidata item), each
@@ -56,6 +58,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, statSync, writeFileSync }
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { closeGaps, readRelations, readSkiSites } from "./osm-relations.mjs";
+import { OTHER_NAME_TAGS, collectOtherNames, otherNames } from "./other-names.mjs";
 import { chooseDestinations } from "./destinations.mjs";
 import { indexLines, buildIndex, writeIndex, exportPlaces, onePerItem } from "./place-index.mjs";
 import { writeBoundaries } from "./boundaries.mjs";
@@ -159,7 +162,7 @@ const shapes = await make(join(cacheDir, "admin.geojsonseq"), adminPbf, () => {
   const config = join(cacheDir, "export.json");
   writeFileSync(config, JSON.stringify({
     attributes: { type: true, id: true },
-    include_tags: ["name", "name:en", "admin_level", "boundary", "place", "population", "wikidata"],
+    include_tags: ["name", "name:en", "admin_level", "boundary", "place", "population", "wikidata", ...OTHER_NAME_TAGS],
   }));
   execFileSync(osmium, ["export", "-O", "-c", config, "--geometry-types=point,polygon", "-f", "geojsonseq",
     "-x", "print_record_separator=false", adminPbf, "-o", join(cacheDir, "admin.geojsonseq")], { stdio: "inherit" });
@@ -205,6 +208,7 @@ SELECT
   properties->>'place' AS place,
   ${POPULATION("properties->>'population'")} AS population,
   regexp_extract(properties->>'wikidata', '^Q\\d+') AS wikidata,
+  ${otherNames((k) => `properties->>'${k}'`)} AS other_names,
   ST_GeomFromGeoJSON(geometry) AS g
 FROM read_json('${shapes}', format = 'newline_delimited', maximum_object_size = ${MAX_OBJECT}, columns = {properties: 'JSON', geometry: 'JSON'})
 WHERE properties->>'name' IS NOT NULL
@@ -281,7 +285,7 @@ step(`drew ${drawn[0].n}, closing ${joins.length} gaps`);
 
 // Place nodes: what kind of place a boundary is, and its population when the
 // boundary has none.
-await run(`CREATE OR REPLACE TABLE pts AS SELECT oid, name, name_en, place, population, wikidata, g FROM f WHERE t = 'node'`);
+await run(`CREATE OR REPLACE TABLE pts AS SELECT oid, name, name_en, place, population, wikidata, other_names, g FROM f WHERE t = 'node'`);
 await run(`
 CREATE OR REPLACE TABLE by_wd AS
 SELECT wikidata, first(oid ORDER BY list_contains(${SETTLEMENTS}, place) DESC, oid) AS node
@@ -350,7 +354,7 @@ WITH x AS (
          WHEN list_contains(${SETTLEMENTS}, p.place) THEN p.place
          ELSE coalesce(r.place, p.place) END AS place,
     p.oid AS node, rn.same_item OR rn.by_word AS same_item,
-    p.name AS node_name, p.name_en AS node_name_en, p.population AS node_population, p.wikidata AS node_wikidata
+    p.name AS node_name, p.name_en AS node_name_en, p.population AS node_population, p.wikidata AS node_wikidata, p.other_names AS node_other_names
   FROM rels r JOIN rn USING (oid) LEFT JOIN pts p ON p.oid = rn.node
 )
 SELECT r.oid, r.lvl, r.boundary, r.wikidata, x.node, x.node_wikidata,
@@ -358,7 +362,7 @@ SELECT r.oid, r.lvl, r.boundary, r.wikidata, x.node, x.node_wikidata,
   -- Ariste küla is Ariste.
   CASE WHEN x.same_item AND x.place IN ('city', 'town', 'village', 'hamlet') THEN x.node_name ELSE r.name END AS name,
   CASE WHEN x.same_item AND x.place IN ('city', 'town', 'village', 'hamlet') THEN x.node_name_en ELSE r.name_en END AS name_en,
-  coalesce(r.name_en, r.name) AS own_name,
+  coalesce(r.name_en, r.name) AS own_name, r.other_names, x.node_name, x.node_other_names,
   ${KIND} AS kind,
   coalesce(r.population, x.node_population) AS population,
   s.g
@@ -550,6 +554,7 @@ SELECT c.osm, c.name, c.name_en, c.kind, NULL, NULL, NULL, q.qrank,
 FROM cont c LEFT JOIN q USING (wikidata)`);
 // One place per Wikidata item (Kraków the city, not the district around it too).
 await onePerItem(run);
+await collectOtherNames(run);
 
 // Every place, a row each, for anyone who wants them all (published beside the index).
 mkdirSync(outDir, { recursive: true });
@@ -559,7 +564,7 @@ await exportPlaces(run, join(outDir, "places.tsv.gz"));
 const rows = await all(`SELECT * FROM out ORDER BY osm, alias, name`);
 step(`${rows.length} places`);
 
-const lines = indexLines(rows);
+const lines = indexLines(rows, await all(`SELECT osm, name FROM other_names ORDER BY osm, name`));
 const info = { source: "osm", timestamp };
 const send = !args.includes("--no-upload");
 writeIndex(buildIndex(lines, info), outDir, info, { upload: send });

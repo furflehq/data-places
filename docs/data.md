@@ -18,6 +18,7 @@ The index is one [prefixshards](prefixshards.md) file. Each place is a line, key
 | `populationBucket` | derived from OSM `population`: ⌊10·log₁₀ population⌋, 0 for none |
 | `wikidata` | OSM `wikidata` (`Q1726`), else its place node's; empty when it has none |
 | `display` | the name to show when it isn't the line's own: on a line under a place's local name, its English name. Empty on other lines |
+| `other` | `1` on a line under another name of a city, region or country (below); empty on other lines |
 
 Neither the key nor the line's score is stored: both are worked out from the line (`placeKey` and `placeScore` in `src/places.js`). The score is 100 × (5·`qrankBucket` + `populationBucket`), plus 0–99 for the box's size (10·log₁₀ of its area in square degrees, + 60), which breaks ties in favour of bigger places. Open an index with `openPlaces(url)`, which supplies both.
 
@@ -36,7 +37,8 @@ Each place has one line per key: of its names that normalise the same ("Kraków"
 Keys are compared normalised: decomposed and lowercased, accents dropped, and letters that are letters of their own folded (ł→l, ø→o, ß→ss, ı→i, đ→d, æ→ae…), so "wroclaw" finds Wrocław.
 
 Some places get extra lines under other names:
-- **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". Only English and local names are indexed.
+- **Local names:** a place whose `name` differs from its `name:en` is also listed under `name`, with `display` set to the English name. "munchen" finds München, shown as "Munich (München)". No other languages' names are indexed.
+- **Other names of cities, regions and countries:** under the `alt_name`, `short_name`, `official_name` and `old_name` of the boundary and of its place node, and their `:en` forms, with `display` set to the place's name and `other` to `1`. "nyc" finds New York, and "bombay" Mumbai. `searchPlaces` ranks a match by one of these below a match by a place's own name, unless the place is far better known.
 - **Destinations** (ski areas, universities, parks, protected areas): under their `alt_name`, `short_name` and `official_name`.
 - **Short names:** places known by a shorter name ("Municipality of Jasper" as "Jasper").
 - **Park names:** parks and protected areas whose name starts with a designation, such as "Parc national des Cévennes" or "Riserva naturale …", are also listed under the rest of the name ("Cévennes"). They are shown by their full name.

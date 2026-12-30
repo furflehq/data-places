@@ -33,13 +33,14 @@ const clean = (s) => String(s).replace(/[\t\n]/g, " ").trim();
 /**
  * One index line. Empty columns at the end are left off.
  * @param {object} r  { osm, name, kind (one of KINDS), context, bbox [w,s,e,n], qrank, population,
- *   wikidata ("Q64"), display (the name to show, when it isn't the line's name) }
+ *   wikidata ("Q64"), display (the name to show, when it isn't the line's name),
+ *   other (whether the name is another of the place's: tools/other-names.mjs) }
  */
 export function placeLine(r) {
   const kind = Math.max(KINDS.indexOf(r.kind), 0);
   const [w, s, e, n] = r.bbox.map(round);
   const cols = [r.osm, clean(r.name), kind, clean(r.context || ""), [w, s, round(e - w), round(n - s)].join(","), bucket(r.qrank), bucket(r.population),
-    clean(r.wikidata || ""), clean(r.display || "")];
+    clean(r.wikidata || ""), clean(r.display || ""), r.other ? "1" : ""];
   while (cols.length > 7 && cols.at(-1) === "") cols.pop();
   return cols.join("\t");
 }
@@ -48,13 +49,14 @@ export function placeLine(r) {
  * The line for a row of the build's place table (tools/build-places-osm.mjs
  * out): { osm, name, name_en, kind, town, region, country, w, s, e, n,
  * qrank, population, wikidata }; under its English name, else its name,
- * unless name is given (then with display, the name to show).
+ * unless name is given (then with display, the name to show, and other).
  */
-export function rowLine(r, { name = r.name_en || r.name, display } = {}) {
+export function rowLine(r, { name = r.name_en || r.name, display, other } = {}) {
   return placeLine({
     osm: r.osm,
     name,
     display,
+    other,
     wikidata: r.wikidata,
     kind: r.kind,
     // Region and country, enough to tell same-named places apart; a park's,
@@ -71,22 +73,28 @@ export function rowLine(r, { name = r.name_en || r.name, display } = {}) {
  * English name, else its name; and for each place whose local name is
  * another (München, Wien, 東京都), a line under that too, showing the
  * English name ("munchen" finds "Munich (München)"). Not where the place
- * already has a line under that name.
+ * already has a line under that name. Then a line for each other name of a
+ * place (others: { osm, name }, tools/other-names.mjs), likewise.
  */
-export function indexLines(rows) {
+export function indexLines(rows, others = []) {
   // One line per place and key: of its names that come out the same
   // ("Kraków" and "Krakow", "Ado-Ekiti" and "Ado Ekiti"), its main one.
   const lines = [];
   const have = new Set();
-  const add = (r, name, display) => {
+  const add = (r, name, display, other) => {
     const k = `${r.osm}\t${keyForm(name)}`;
     if (!keyForm(name) || have.has(k)) return;
     have.add(k);
-    lines.push(rowLine(r, display ? { name, display } : { name }));
+    lines.push(rowLine(r, { name, display, other }));
   };
   const main = rows.filter((r) => !r.alias);
   for (const r of [...main, ...rows.filter((r) => r.alias)]) add(r, r.name_en || r.name);
   for (const r of rows) if (r.name_en && r.name) add(r, r.name, r.name_en);
+  const byId = new Map(main.map((r) => [r.osm, r]));
+  for (const { osm, name } of others) {
+    const r = byId.get(osm);
+    if (r) add(r, name, r.name_en || r.name, true);
+  }
   return lines;
 }
 

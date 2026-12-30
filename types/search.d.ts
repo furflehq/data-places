@@ -11,6 +11,7 @@
  * @property {number} q  how well known it is: its QRank bucket
  * @property {number} p  its population bucket
  * @property {string} wikidata  e.g. "Q200166", or ""
+ * @property {true} [other]  where it was found by another of its names in OSM ("NYC", "Bombay")
  * @property {string} display  where `name` isn't the name the index has it under, `name` again; else ""
  */
 /**
@@ -96,6 +97,10 @@ export type Place = {
      * e.g. "Q200166", or ""
      */
     wikidata: string;
+    /**
+     * where it was found by another of its names in OSM ("NYC", "Bombay")
+     */
+    other?: true;
     /**
      * where `name` isn't the name the index has it under, `name` again; else ""
      */

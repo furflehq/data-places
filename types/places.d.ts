@@ -47,8 +47,9 @@ export function openPlaces(url: string, { fetch, initialBytes }?: {
     blobsAt(blobs: any): Promise<any[]>;
     read(offset: any, length: any, short?: boolean): Promise<any>;
 }>;
-/** A line as { osm, name, kind, context, bbox: [w, s, e, n], q, p, wikidata, display } ("" where none). */
+/** A line as { osm, name, kind, context, bbox: [w, s, e, n], q, p, wikidata, display } ("" where none); and other: true where the name is another of the place's. */
 export function parsePlace(line: any): {
+    other: boolean;
     osm: any;
     name: any;
     kind: string;

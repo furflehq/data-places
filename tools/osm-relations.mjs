@@ -1,12 +1,14 @@
 // Helpers for tools/build-places-osm.mjs: reading relations from the PBF,
 // and closing the gaps in a boundary whose rings don't close.
 
+import { otherNames } from "./other-names.mjs";
+
 /**
  * The boundary and place relations with a name in an .osm.pbf, read by
  * DuckDB's ST_ReadOSM (spatial extension loaded), into two tables:
  * rels (oid, type, name, name_en, lvl, boundary, place, population, wikidata,
  * label and centre: the label and admin_centre member nodes, tags: every tag
- * as JSON) and members (oid, wid, role: the ways it's drawn with, "outer" or
+ * as JSON, other_names: tools/other-names.mjs) and members (oid, wid, role: the ways it's drawn with, "outer" or
  * "inner"). `population` turns a population tag's SQL into a number.
  */
 export async function readRelations(run, pbf, population) {
@@ -26,7 +28,8 @@ CREATE OR REPLACE TABLE rels AS
 SELECT r.oid, r.tags['type'] AS type, r.tags['name'] AS name, r.tags['name:en'] AS name_en,
   TRY_CAST(r.tags['admin_level'] AS INTEGER) AS lvl, r.tags['boundary'] AS boundary, r.tags['place'] AS place,
   ${population("r.tags['population']")} AS population, regexp_extract(r.tags['wikidata'], '^Q\\d+') AS wikidata,
-  n.label, n.centre, to_json(r.tags)::VARCHAR AS tags
+  n.label, n.centre, to_json(r.tags)::VARCHAR AS tags,
+  ${otherNames((k) => `r.tags['${k}']`)} AS other_names
 FROM osm_rels r LEFT JOIN (
   SELECT oid,
     first(ref ORDER BY i) FILTER (WHERE type = 'node' AND role = 'label') AS label,

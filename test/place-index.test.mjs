@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { build } from "../src/prefixshards/build.js";
 import { placeLine, indexLines, exportPlaces, buildIndex, onePerItem } from "../tools/place-index.mjs";
+import { shortNameLines } from "../tools/place-names.mjs";
 import { PLACE_FORMAT, normalize, openPlaces, parsePlace, placeKey, placeScore } from "../src/places.js";
 
 const row = (o) => ({ name_en: null, kind: "city", town: null, region: "Bavaria", country: "Germany", w: 11.36, s: 48.06, e: 11.72, n: 48.25, qrank: 1e6, population: 1.5e6, wikidata: null, ...o });
@@ -76,6 +77,31 @@ test("a place is also listed under its local name, showing its English one", () 
     ["r1", "München", "Munich", "Q1726"],
     ["r4", "東京都", "Tokyo", ""],
   ]);
+});
+
+test("a place is also listed under its other names, showing its main one and marked", () => {
+  const lines = indexLines([
+    row({ osm: "r1", name: "मुंबई", name_en: "Mumbai", wikidata: "Q1156" }),
+    row({ osm: "r2", name: "New York" }),
+  ], [
+    { osm: "r1", name: "Bombay" },
+    { osm: "r1", name: "mumbaí" }, // its main name but for accents
+    { osm: "r2", name: "City of New York" }, { osm: "r2", name: "NYC" }, { osm: "r2", name: "N.Y.C." },
+    { osm: "r9", name: "Nowhere" }, // not a place in the index
+  ]);
+  assert.deepEqual(lines.map(parsePlace).map((p) => [p.osm, p.name, p.display, p.wikidata, p.other]), [
+    ["r1", "Mumbai", "", "Q1156", undefined],
+    ["r2", "New York", "", "", undefined],
+    ["r1", "मुंबई", "Mumbai", "Q1156", undefined],
+    ["r1", "Bombay", "Mumbai", "Q1156", true],
+    ["r2", "City of New York", "New York", "", true],
+    ["r2", "NYC", "New York", "", true],
+  ]);
+  // They get no short names, nor keep a place from having one.
+  const jasper = placeLine({ osm: "r3", name: "Municipality of Jasper", kind: "town", context: "Alberta", bbox: [0, 0, 1, 1] });
+  const other = placeLine({ osm: "r4", name: "Jasper", display: "Elsewhere", other: true, kind: "town", context: "Alberta", bbox: [0, 0, 1, 1] });
+  const cityOf = placeLine({ osm: "r4", name: "Town of Elsewhere", display: "Elsewhere", other: true, kind: "town", context: "B", bbox: [0, 0, 1, 1] });
+  assert.deepEqual(shortNameLines([jasper, other, cityOf]).map((l) => l.split("\t").slice(0, 2)), [["r3", "Jasper"]]);
 });
 
 test("every place as a table, a row each", async () => {
