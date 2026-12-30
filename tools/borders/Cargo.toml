@@ -1,0 +1,13 @@
+[package]
+name = "borders"
+version = "0.0.0"
+edition = "2021"
+license = "MIT"
+description = "Simplifies outlines together, so those that share a border still do."
+publish = false
+
+[dependencies]
+parquet = { version = "60", default-features = false }
+
+[profile.release]
+debug = false

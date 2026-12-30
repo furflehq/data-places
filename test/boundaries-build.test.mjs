@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DuckDBInstance } from "@duckdb/node-api";
-import { writeBoundaries } from "../tools/boundaries.mjs";
+import { simplifyTogether, writeBoundaries } from "../tools/boundaries.mjs";
 import { readHeader, readFeature, featureOffsets } from "../src/fgb.js";
 
 const box = (w, s, e, n) => `ST_GeomFromText('POLYGON((${w} ${s}, ${e} ${s}, ${e} ${n}, ${w} ${n}, ${w} ${s}))')`;
@@ -151,4 +151,32 @@ test("a set's kind is its parts' most common, the first by name when two are as 
   await writeSets(run);
   const [row] = (await db.runAndReadAll(`SELECT sets FROM bsets WHERE osm = 'r1'`)).getRowObjectsJson();
   assert.equal(JSON.parse(row.sets)[0].kind, "district");
+});
+
+test("outlines simplified together: a district stays inside its town, and neighbours still meet", async () => {
+  const db = await (await DuckDBInstance.create(":memory:")).connect();
+  await db.run("LOAD spatial");
+  const all = async (s) => (await db.runAndReadAll(s)).getRowObjectsJson();
+  // A border that wiggles by up to 20 m, south to north, and a wiggly south edge.
+  const up = Array.from({ length: 200 }, (_, i) => [0.05 + ((i * 7919) % 41) / 2e5, i / 2000]);
+  const along = (a, b) => Array.from({ length: 100 }, (_, i) => [a + ((b - a) * i) / 100, -((i * 104729) % 37) / 2e5]).slice(1);
+  const [w, e] = [along(0, 0.05), along(0.05, 0.1)];
+  const poly = (pts) => `ST_GeomFromText('POLYGON((${[...pts, pts[0]].map(([x, y]) => `${x.toFixed(7)} ${y.toFixed(7)}`).join(", ")}))')`;
+  const [nw, ne, sw, se] = [[0, 0.1], [0.1, 0.1], [0, 0], [0.1, 0]];
+  const west = [sw, ...w, ...up, nw], east = [ne, ...up.toReversed(), ...e, se], town = [se, ne, up.at(-1), nw, sw, ...w, up[0], ...e];
+  await db.run(`CREATE TABLE raw AS SELECT * FROM (VALUES ('west', ${poly(west)}), ('east', ${poly(east)}), ('town', ${poly(town)})) t(osm, g)`);
+  const dir = mkdtempSync(join(tmpdir(), "bnd-"));
+  try {
+    const said = [];
+    await simplifyTogether({ run: (s) => db.run(s), all, step: (s) => said.push(s), dir, from: "SELECT osm, g FROM raw", into: "s" });
+    assert.deepEqual(said, ["boundaries: 0 simplified alone"]);
+    const [r] = await all(`
+SELECT (SELECT sum(ST_NPoints(g)) FROM raw)::INT AS was, (SELECT sum(ST_NPoints(g)) FROM s)::INT AS now, ST_Covers(t.g, w.g) AND ST_Covers(t.g, e.g) AS inside,
+  ST_Area(ST_Intersection(w.g, e.g)) AS both, ST_Area(ST_Difference(t.g, ST_Union(w.g, e.g))) AS neither
+FROM (SELECT g FROM s WHERE osm = 'town') t, (SELECT g FROM s WHERE osm = 'west') w, (SELECT g FROM s WHERE osm = 'east') e`);
+    assert.ok(r.now < r.was * 0.9, `${r.was} points to ${r.now}`);
+    assert.deepEqual([r.inside, r.both, r.neither], [true, 0, 0]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
