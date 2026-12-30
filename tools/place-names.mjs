@@ -98,12 +98,13 @@ const PARK_KINDS = new Set(["14", "15"]);
  * listed under a designation, the same place under the rest of its name,
  * shown by its full name (parkName). Skipped when another place in the same
  * region already has that name (Region of Waterloo stays out of "Waterloo",
- * Ontario, where the city is). Lines come out best known first.
+ * Ontario, where the city is). Lines under a place's other names (their
+ * column other) are left out of it. Lines come out best known first.
  * @param {string[]} lines  index lines, see src/places.js
  * @returns {string[]}
  */
 export function shortNameLines(lines) {
-  const rows = lines.map((l) => l.split("\t"));
+  const rows = lines.map((l) => l.split("\t")).filter((r) => !r[9]);
   const taken = new Set(rows.map(([, name, , context]) => `${normalize(name)}|${context}`));
   const out = [];
   // When two places share a short name (Town of Barrhead, County of Barrhead),

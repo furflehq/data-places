@@ -45,6 +45,14 @@ function boxDistanceKm([w1, s1, e1, n1], [w2, s2, e2, n2]) {
   return Math.hypot(dx, dy) * 111;
 }
 
+// What a match by another name (place.other) loses to one by a place's own. Typed whole, as much
+// as makes "frisco" the one in Texas, not San Francisco, but "bombay" Mumbai, not a village in
+// New York State: a place of that name keeps it from all but far better known ones. Partly
+// typed, more, the less of it is: "isl" is Iceland, not the Islamic Republic of Iran.
+function otherNameLoss(typed, length) {
+  return typed < length ? 55 + 60 * (1 - typed / length) : Math.min(55, 20 * (typed - 1));
+}
+
 function score(place, query, near) {
   const name = normalize(place.name);
   const typed = compact(query).length;
@@ -55,6 +63,7 @@ function score(place, query, near) {
   // The whole name typed: worth more the longer it is. "paris" is Paris, but
   // "san" is more likely San Francisco than San, Mali.
   if (compact(name) === compact(query)) s += Math.min(120, 30 * (typed - 1));
+  if (place.other) s -= otherNameLoss(typed, compact(name).length);
   // Nearby places first: up to the gap between a town and a world capital.
   if (near) s += Math.max(0, 90 - 22.5 * Math.log10(1 + distanceKm(near, place.bbox)));
   return s;
@@ -73,6 +82,7 @@ function score(place, query, near) {
  * @property {number} q  how well known it is: its QRank bucket
  * @property {number} p  its population bucket
  * @property {string} wikidata  e.g. "Q200166", or ""
+ * @property {true} [other]  where it was found by another of its names in OSM ("NYC", "Bombay")
  * @property {string} display  where `name` isn't the name the index has it under, `name` again; else ""
  */
 
