@@ -8,7 +8,8 @@
 #
 # DIR holds boundaries.json, the pointer, and the build's .fgb and .idx, under
 # the names the pointer gives them (boundaries-<version>.fgb) or as the build
-# writes them (boundaries.fgb). Uploads those, then the pointer (a reader
+# writes them (boundaries.fgb). Uploads those, and the .fgb in the pieces the
+# pointer lists (tools/pieces.mjs: small enough to be cached), then the pointer (a reader
 # never sees a pointer to files not yet there), then deletes builds older
 # than the one before (pages open since then may still read it).
 set -euo pipefail
@@ -26,11 +27,17 @@ for ext in fgb idx; do
   s3 cp "$file" "$site/$name" --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
   echo "uploaded $name"
 done
+fgb="$dir/$(jq -r .fgb "$dir/boundaries.json")"
+[ -f "$fgb" ] || fgb="$dir/boundaries.fgb"
+node "$(dirname "$0")/pieces.mjs" "$dir/boundaries.json" "$fgb" "$dir/pieces"
+s3 cp "$dir/pieces" "$site/" --recursive --content-type application/octet-stream --cache-control "public, max-age=31536000, immutable"
+echo "uploaded its pieces"
 s3 cp "$dir/boundaries.json" "$site/boundaries.json" --content-type application/json --cache-control no-cache
 echo "boundaries.json points at build $current (was ${previous:-none})"
 
 # Older builds, and the files from before builds had their own names.
-aws s3 ls "$site/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read -r f; do
+aws s3 ls "$site/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' |
+  sed -E 's/^(boundaries-[0-9a-f]+)\.[0-9]+\.bin$/\1.*.bin/' | sort -u | while read -r f; do
   case "$f" in
     boundaries.fgb|boundaries.ids) ;;
     boundaries-"$current".*|boundaries-"$previous".*) continue ;;
@@ -38,7 +45,11 @@ aws s3 ls "$site/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | while read
     *) continue ;;
   esac
   [ -n "$previous" ] || [ "$f" = boundaries.fgb ] || [ "$f" = boundaries.ids ] || continue
-  s3 rm "$site/$f"
+  # (A build's pieces together: there are a thousand.)
+  case "$f" in
+    *.\*.bin) s3 rm "$site/" --recursive --exclude "*" --include "$f" ;;
+    *) s3 rm "$site/$f" ;;
+  esac
   echo "removed $f"
 done
-aws s3 ls "$site/" --endpoint-url "$R2_ENDPOINT"
+aws s3 ls "$site/" --endpoint-url "$R2_ENDPOINT" | grep -vE '\.[0-9]+\.bin$'

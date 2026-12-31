@@ -52,7 +52,7 @@ tools/make-extract.sh planet-latest.osm.pbf chatmaps-areas.osm.pbf
 The **Place index** workflow (run by hand) builds both files on a GitHub arm runner, then publishes them to the chat-maps R2 bucket:
 
 1. **Place index:** the index file goes to `site/places/places-<hash>.bin`, then the pointer `site/places/latest.json` (`{ url, source, timestamp }`). Writing the pointer switches the site. Every place as a table goes to `site/places/places.tsv.gz`, replacing the last build's.
-2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb` and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
+2. **Boundary file:** unless you untick it, `boundaries-<hash>.fgb`, its pieces (`tools/pieces.mjs`) and `.idx` go to `site/boundaries/`, then the pointer `boundaries.json`. Builds older than the previous one are deleted.
 
 A local build can publish without the runner: `node tools/publish-boundaries.mjs` uploads the boundary file in parts through the site's upload proxy (`tools/upload.mjs`), then the **Boundary file** workflow joins and publishes them. A local index build without `--no-upload` uploads the index and its pointer the same way.
 

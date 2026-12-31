@@ -41,6 +41,7 @@ test("each feature's bytes, by id, read as the FlatGeobuf library reads the whol
 
 test("the id index: sorted lines in pages; each page's first id in the pointer; every feature's bytes", () => {
   const { pointer, idx } = boundaryIndex(file, { pageBytes: 64 });
+  delete pointer.pieces; // (a build from before there were any: read from the .fgb)
   assert.match(pointer.version, /^[0-9a-f]{16}$/);
   assert.equal(pointer.fgb, `boundaries-${pointer.version}.fgb`);
   assert.equal(pointer.idx, `boundaries-${pointer.version}.idx`);

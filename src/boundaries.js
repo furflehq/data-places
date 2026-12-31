@@ -2,7 +2,9 @@
 // writes it): the pointer boundaries.json names the current build's
 // FlatGeobuf (boundaries-<hash>.fgb) and its id index (.idx, a line per
 // feature, "r123\t<offset>\t<length>", sorted by id, in pages the pointer
-// lists). Once the pointer and the file's header are in, an outline is two
+// lists). The .fgb is too big for Cloudflare to cache, so its features are
+// published in pieces too (boundaries-<hash>.<n>.bin), read instead of it
+// when the pointer says where each starts. Once the pointer and the file's header are in, an outline is two
 // small reads: its page of the id index, and its feature.
 //
 //   import { boundaryOf, parentsOf } from "@cldellow/places";
@@ -87,6 +89,20 @@ async function locate(fetchFn, build, osm) {
     if (id === osm) found.push({ offset: Number(offset), length: Number(length), osm: of, kind, admin_level: level === "" ? null : Number(level) });
   }
   return found;
+}
+
+// A feature's bytes: from its piece, or (builds before there were any) the
+// whole file. No feature is split between pieces.
+function featureBytes(fetchFn, { pointer, url }, { offset, length }) {
+  const { pieces } = pointer;
+  if (!pieces?.length) return range(fetchFn, url, offset, length);
+  let lo = 0, hi = pieces.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (pieces[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return range(fetchFn, url.replace(/fgb$/, `${lo}.bin`), offset - pieces[lo], length);
 }
 
 // A Wikidata item ("Q64"): looked up as one.
@@ -202,7 +218,7 @@ export async function boundaryOf(osm, { fetch: fetchFn = globalThis.fetch, base 
         at = found.find((x) => x.osm === want);
       }
       if (!at || at.length > maxBytes) return null;
-      const f = readFeature(await range(fetchFn, build.url, at.offset, at.length), build.header);
+      const f = readFeature(await featureBytes(fetchFn, build, at), build.header);
       if (f.properties.osm !== at.osm) throw new Error(`boundary file: ${at.osm} read as ${f.properties.osm}`);
       for (const k of JSON_PROPERTIES) if (typeof f.properties[k] === "string") f.properties[k] = JSON.parse(f.properties[k]);
       for (const k of LISTS) f.properties[k] = f.properties[k]?.map(summary);

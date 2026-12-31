@@ -319,11 +319,20 @@ GROUP BY osm`);
 export const PAGE_BYTES = 16 * 1024;
 
 /**
+ * Bytes of a piece of the file, at most (a feature longer than that has one
+ * to itself). Cloudflare caches files up to 512 MB, so not the whole one; and
+ * the first read of a piece waits for much of it: at 4 MB, about as long as a
+ * read of the uncached file, and longer the bigger the piece.
+ */
+export const PIECE_BYTES = 4e6;
+
+/**
  * The id index and pointer (boundaries.json) for a FlatGeobuf file whose
  * first column is the osm id: { pointer: { version, fgb, idx, headerBytes
  * (the header, without the spatial index after it), header (those bytes,
  * base64: a reader needn't fetch them), featuresStart, count, idxBytes,
- * pages: [[first id, offset in idx], ...] }, idx: bytes }.
+ * pages: [[first id, offset in idx], ...], pieces: [where each starts in the
+ * file, ...] }, idx: bytes }.
  * The published names carry the version: the features' SHA-256, shortened.
  *
  * Each feature has a line "<osm>\t<offset>\t<length>"; with `items`
@@ -331,7 +340,7 @@ export const PAGE_BYTES = 16 * 1024;
  * "<Q…>\t<offset>\t<length>\t<osm>\t<kind>\t<admin_level>", an item's
  * lines together, best first, and never split across pages.
  */
-export function boundaryIndex(file, { pageBytes = PAGE_BYTES, items = [] } = {}) {
+export function boundaryIndex(file, { pageBytes = PAGE_BYTES, pieceBytes = PIECE_BYTES, items = [] } = {}) {
   const size = statSync(file).size;
   const fd = openSync(file, "r");
   const read = (offset, length) => {
@@ -366,11 +375,15 @@ export function boundaryIndex(file, { pageBytes = PAGE_BYTES, items = [] } = {})
       last = id;
     }
     const idx = Buffer.concat(lines);
+    const pieces = [];
+    for (const { offset, length } of features) {
+      if (!pieces.length || offset + length - pieces.at(-1) > pieceBytes) pieces.push(offset);
+    }
     return {
       pointer: {
         version, fgb: `boundaries-${version}.fgb`, idx: `boundaries-${version}.idx`, headerBytes,
         header: Buffer.from(read(0, headerBytes)).toString("base64"),
-        featuresStart: header.featuresStart, count: header.count, idxBytes: idx.length, pages,
+        featuresStart: header.featuresStart, count: header.count, idxBytes: idx.length, pages, pieces,
       },
       idx: new Uint8Array(idx.buffer, idx.byteOffset, idx.length),
     };
