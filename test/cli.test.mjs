@@ -21,6 +21,7 @@ const { pointer, idx } = boundaryIndex(FIXTURE, {
     { wikidata: "Q10", osm: "r10", kind: "localadmin", admin_level: 8 },
   ],
 });
+delete pointer.pieces; // (a build from before there were any: read from the .fgb)
 const line = (osm, name, kind, context, [w, s, width, height], q, p) => [osm, name, kind, context, [w, s, width, height].join(","), q, p].join("\t");
 const places = build([line("r1", "Square", 8, "Région à accents", [0, 0, 1, 1], 50, 40), line("r4", "East", 9, "Région à accents", [1, 0, 1, 1], 30, 30)], {
   meta: { format: PLACE_FORMAT },

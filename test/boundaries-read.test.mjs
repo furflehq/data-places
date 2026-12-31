@@ -5,7 +5,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { boundaryIndex } from "../tools/boundaries.mjs";
+import { writePieces } from "../tools/pieces.mjs";
 import { BOUNDARIES, boundaryOf, parentsOf, neighboursOf, childrenOf } from "../src/boundaries.js";
 
 const FIXTURE = new URL("./fixtures/boundaries-sample.fgb", import.meta.url).pathname;
@@ -20,6 +24,7 @@ const ITEMS = [
 ];
 function boundaryFiles() {
   const { pointer, idx } = boundaryIndex(FIXTURE, { pageBytes: 64, items: ITEMS });
+  delete pointer.pieces; // (a build from before there were any: read from the .fgb)
   return { pointer, files: { "boundaries.json": new TextEncoder().encode(JSON.stringify(pointer)), [pointer.fgb]: new Uint8Array(readFileSync(FIXTURE)), [pointer.idx]: idx } };
 }
 
@@ -38,6 +43,28 @@ function server(initial) {
   };
   return { fetch, asked, set: (files) => (current = { ...files }) };
 }
+
+test("read from the file's pieces, when the pointer lists them", async () => {
+  const { pointer, idx } = boundaryIndex(FIXTURE, { pageBytes: 64, pieceBytes: 1500, items: ITEMS });
+  assert.ok(pointer.pieces.length > 1);
+  const dir = mkdtempSync(join(tmpdir(), "pieces-"));
+  try {
+    writePieces(pointer, FIXTURE, dir);
+    const files = { "boundaries.json": new TextEncoder().encode(JSON.stringify(pointer)), [pointer.idx]: idx };
+    for (const f of readdirSync(dir)) files[f] = new Uint8Array(readFileSync(join(dir, f)));
+    const cut = server(files); // (without the .fgb)
+    const whole = server({ ...files, "boundaries.json": new TextEncoder().encode(JSON.stringify({ ...pointer, pieces: undefined })), [pointer.fgb]: new Uint8Array(readFileSync(FIXTURE)) });
+    const ids = new TextDecoder().decode(idx).split("\n").map((l) => l.split("\t")[0]).filter(Boolean);
+    for (const id of ids) {
+      const f = await boundaryOf(id, { fetch: cut.fetch, base: "http://cut/" });
+      assert.ok(f, id);
+      assert.deepEqual(f, await boundaryOf(id, { fetch: whole.fetch, base: "http://whole/" }));
+    }
+    assert.ok(new Set(cut.asked.map(([f]) => f).filter((f) => f.endsWith(".bin"))).size > 1);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
 
 let n = 0;
 const fresh = () => {

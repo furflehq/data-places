@@ -53,10 +53,11 @@ Places and boundaries share one id style: the OSM type's first letter and its id
 
 ## The boundary file
 
-The file is the polygons of the places in the index that have one, plus parts of places (districts, wards, neighbourhoods). It's published as three files:
+The file is the polygons of the places in the index that have one, plus parts of places (districts, wards, neighbourhoods). It's published as these files:
 
-- **`boundaries.json`, the pointer:** names the current build's files, lists the id index's pages, and holds the `.fgb`'s header (`header`, base64), so a lookup needn't fetch it.
+- **`boundaries.json`, the pointer:** names the current build's files, lists the id index's pages and where each piece starts, and holds the `.fgb`'s header (`header`, base64), so a lookup needn't fetch it.
 - **`boundaries-<hash>.fgb`:** a FlatGeobuf with a spatial index. Polygons are simplified to about 10 m. Places that share a border in OSM still share it exactly, so a district stays inside its city.
+- **`boundaries-<hash>.<n>.bin`:** the `.fgb`'s features again, in pieces of up to 4 MB that never split a feature. Cloudflare doesn't cache files over 512 MB, so lookups read these.
 - **`boundaries-<hash>.idx`:** a line per feature, `<osm>\t<offset>\t<length>`, and one per feature with a Wikidata item, `<Q…>\t<offset>\t<length>\t<osm>\t<kind>\t<admin_level>` (an item's lines together, best first, never split across pages); sorted by id and cut into 16 KB pages. Finding one outline is one read of a page plus one of the feature.
 
 Each feature has:
