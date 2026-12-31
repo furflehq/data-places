@@ -78,10 +78,10 @@ export async function simplifyTogether({ run, all, step, dir, from, into }) {
   await run(`CREATE OR REPLACE TABLE ${into} AS SELECT osm, ST_GeomFromWKB(g) AS g FROM read_parquet('${is}')`);
   rmSync(is);
   await run(`CREATE OR REPLACE TABLE binvalid AS SELECT osm FROM ${into} WHERE NOT ST_IsValid(g)`);
-  const [{ n }] = await all(`SELECT count(*) AS n FROM binvalid`);
-  if (Number(n)) await run(`UPDATE ${into} SET g = f.g FROM (SELECT osm, ST_SimplifyPreserveTopology(g, ${TOLERANCE}) AS g FROM (${from}) WHERE osm IN (SELECT osm FROM binvalid)) f WHERE f.osm = ${into}.osm`);
+  const alone = (await all(`SELECT osm FROM binvalid ORDER BY osm`)).map((r) => r.osm);
+  if (alone.length) await run(`UPDATE ${into} SET g = f.g FROM (SELECT osm, ST_SimplifyPreserveTopology(g, ${TOLERANCE}) AS g FROM (${from}) WHERE osm IN (SELECT osm FROM binvalid)) f WHERE f.osm = ${into}.osm`);
   await run(`DROP TABLE binvalid`);
-  step(`boundaries: ${n} simplified alone`);
+  step(`boundaries: ${alone.length} simplified alone${alone.length ? `: ${alone.slice(0, 100).join(" ")}` : ""}`);
 }
 
 export async function writeBoundaries({ run, all, step, outDir }) {
@@ -244,18 +244,23 @@ GROUP BY t.osm`);
   await run(`SET geometry_always_xy = true`); // lon, lat, as DuckDB keeps them
   const fgb = join(outDir, "boundaries.fgb");
   rmSync(fgb, { force: true });
+  // All but the outlines first, then those read past it: DuckDB's own plan held them
+  // in memory for a few joins at once, and ran out.
   await run(`
-COPY (
+CREATE OR REPLACE TABLE bfacts AS
   SELECT osm, name, name_en, kind, admin_level, wikidata, population, qrank, coalesce(tags, '{}') AS tags,
     coalesce(p.parents, '[]') AS parents, coalesce(c.children, '[]') AS children, coalesce(n.neighbours, '[]') AS neighbours,
     coalesce(st.sets, '[]') AS sets, round(ST_X(lb.pt), 5) AS label_lon, round(ST_Y(lb.pt), 5) AS label_lat,
-    sm.cx AS centre_lon, sm.cy AS centre_lat, s.g AS geom
-  FROM bsimple s JOIN (SELECT * EXCLUDE (g) FROM bnd UNION ALL SELECT * EXCLUDE (sset, g) FROM bsub) USING (osm)
+    sm.cx AS centre_lon, sm.cy AS centre_lat
+  FROM (SELECT * EXCLUDE (g) FROM bnd UNION ALL SELECT * EXCLUDE (sset, g) FROM bsub)
     LEFT JOIN bparents_s p USING (osm) LEFT JOIN bchildren_s c USING (osm) LEFT JOIN bneighbours_s n USING (osm) LEFT JOIN bsets st USING (osm) LEFT JOIN blabel lb USING (osm)
-    LEFT JOIN (SELECT osm, cx, cy FROM bsumm) sm USING (osm)
-  WHERE NOT ST_IsEmpty(s.g)
+    LEFT JOIN (SELECT osm, cx, cy FROM bsumm) sm USING (osm)`);
+  await run(`SET disabled_optimizers = 'join_order,build_side_probe_side'`);
+  await run(`
+COPY (
+  SELECT f.*, s.g AS geom FROM bsimple s JOIN bfacts f USING (osm) WHERE NOT ST_IsEmpty(s.g)
 ) TO '${fgb}' WITH (FORMAT GDAL, DRIVER 'FlatGeobuf', SRS 'EPSG:4326', LAYER_CREATION_OPTIONS 'SPATIAL_INDEX=YES')`);
-  await run(`DROP TABLE bsimple`);
+  await run(`RESET disabled_optimizers; DROP TABLE bsimple; DROP TABLE bfacts`);
 
   step("boundaries: id index…");
   // Under its Wikidata item too: where OSM draws one item more than once
